@@ -1,0 +1,130 @@
+#include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+
+const char* ssid = "GIRLS_LEDS";         
+const char* password = "11111111";       
+
+ESP8266WebServer server(80);
+
+const uint8_t led1 = 14; 
+const uint8_t led2 = 12;
+const uint8_t led3 = 13;
+const uint8_t buttonPin = 0; 
+
+uint8_t currentLed = 0;
+
+uint32_t previousMillis = 0;
+const uint32_t speeds[] = {1000, 500, 150}; 
+
+volatile uint8_t currentSpeedIndex = 0;
+volatile uint32_t blinkInterval = speeds[0];
+
+volatile bool triggerAlgorithm = false;
+volatile uint32_t lastInterruptTime = 0;
+const uint32_t debounceDelay = 200; 
+
+void ICACHE_RAM_ATTR handleButtonInterrupt() {
+  uint32_t interruptTime = millis();
+  if (interruptTime - lastInterruptTime > debounceDelay) {
+    triggerAlgorithm = true; 
+  }
+  lastInterruptTime = interruptTime;
+}
+
+const char* htmlPage = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP Pushbutton Web Server</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; text-align: center; background-color: #f4f4f9;}
+    h3 { color: #333; font-size: 24px;}
+    .btn {
+      background-color: #3b5998;
+      color: white;
+      padding: 15px 30px;
+      border: none;
+      border-radius: 8px;
+      font-size: 18px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 2px 4px 6px rgba(0,0,0,0.2);
+      transition: 0.2s;
+    }
+    .btn:active {
+      box-shadow: none;
+      transform: translateY(3px);
+    }
+  </style>
+</head>
+<body>
+  <h3>ESP Web Server 🚀</h3>
+  <button class="btn" onclick="fetch('/button')">Change speed</button>
+</body>
+</html>
+)rawliteral";
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(led1, OUTPUT);
+  pinMode(led2, OUTPUT);
+  pinMode(led3, OUTPUT);
+  
+  pinMode(buttonPin, INPUT_PULLUP);
+
+  attachInterrupt(digitalPinToInterrupt(buttonPin), handleButtonInterrupt, RISING);
+
+  WiFi.softAP(ssid, password);
+  Serial.println("\nWi-Fi створено успішно!");
+  Serial.print("IP Адреса для браузера: ");
+  Serial.println(WiFi.softAPIP());
+
+  server.on("/", []() {
+    server.send(200, "text/html", htmlPage);
+  });
+
+  server.on("/button", []() {
+    triggerAlgorithm = true; 
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.begin();
+}
+
+void advanceSpeed() {
+  currentSpeedIndex++;
+  if (currentSpeedIndex >= 3) {
+    currentSpeedIndex = 0; 
+  }
+  blinkInterval = speeds[currentSpeedIndex];
+  Serial.print("Швидкість змінено. Інтервал: ");
+  Serial.println(blinkInterval);
+}
+
+void loop() {
+  server.handleClient(); 
+
+  if (triggerAlgorithm) {
+    triggerAlgorithm = false;
+    advanceSpeed();
+  }
+
+  uint32_t currentMillis = millis();
+  if (currentMillis - previousMillis >= blinkInterval) {
+    previousMillis = currentMillis;
+
+    digitalWrite(led1, LOW);
+    digitalWrite(led2, LOW);
+    digitalWrite(led3, LOW);
+
+    if (currentLed == 0) digitalWrite(led1, HIGH);
+    else if (currentLed == 1) digitalWrite(led2, HIGH);
+    else if (currentLed == 2) digitalWrite(led3, HIGH);
+    
+    currentLed++;
+    if (currentLed >= 3) currentLed = 0;
+  }
+}
